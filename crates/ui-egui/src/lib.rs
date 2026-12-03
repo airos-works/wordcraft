@@ -75,6 +75,7 @@ pub mod table_pen;
 pub mod table_resize;
 pub mod table_ruler;
 pub mod theme;
+pub mod touch;
 pub mod updates_ui;
 pub mod widgets;
 pub mod window_close;
@@ -642,6 +643,8 @@ pub struct WordApp {
     pub(crate) windows: windows::Windows,
     /// The document the last print job was for: its window reports how the job went.
     print_document: Option<u64>,
+    /// The touch layout a host turns on for a phone or tablet presentation ([`touch`]).
+    pub touch: touch::Touch,
 }
 
 /// Every `.rs` file under `dir`, subdirectories included, in a fixed order: tests that scan the

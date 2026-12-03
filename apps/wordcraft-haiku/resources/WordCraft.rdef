@@ -9,6 +9,10 @@ resource app_signature "application/x-vnd.storytold-WordCraft";
 // (B_ARGV_RECEIVED) and ends.
 resource app_flags B_SINGLE_LAUNCH;
 
+// Mobile Kit: the document windows have a touch layout, which air/OS Mobile
+// (MobileShell) switches to; the shell lists WordCraft and fits its windows.
+resource(1, "Mobile Kit") #'MOBV' $"01";
+
 resource app_version {
 	major = 0,
 	middle = 15,

@@ -182,6 +182,7 @@ impl WordApp {
             shown_document,
             #[cfg(not(target_arch = "wasm32"))]
             file_browser,
+            touch: crate::touch::Touch::default(),
         }
     }
 

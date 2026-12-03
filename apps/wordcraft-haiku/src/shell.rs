@@ -59,6 +59,11 @@ impl Shell {
     ) -> Result<Self, String> {
         let dev = host::device_scale();
         let viewports = Viewports::new(&ctx, Haiku::new()?, root, ui_scale * dev, dev);
+        let mut app = app;
+        app.touch.set_host(wordcraft_ui_egui::touch::TouchHost {
+            action_sheet: Box::new(|id, title, items, destructive| host::action_sheet(id, title, items, destructive)),
+            toast: Box::new(host::toast),
+        });
         Ok(Self {
             app,
             ctx,
@@ -157,11 +162,29 @@ impl Shell {
                 }
                 kind::COLORS => {
                     self.check_density();
+                    self.touch_metrics();
+                    self.viewports.request(ViewportId::ROOT, Duration::ZERO);
+                }
+                // air/OS Mobile: every document window switches together.
+                kind::MOBILE_VIEW => {
+                    self.touch_metrics();
+                    self.app.touch.set_on(ev.x != 0.0);
+                    self.viewports.request(ViewportId::ROOT, Duration::ZERO);
+                }
+                kind::SHEET_ANSWER => {
+                    self.app.touch.answer(u32::try_from(ev.id).unwrap_or(0), ev.x as i32);
                     self.viewports.request(ViewportId::ROOT, Duration::ZERO);
                 }
                 _ => {}
             }
         }
+    }
+
+    /// The touch layout's target size (points) and materials, from Mobile Kit.
+    fn touch_metrics(&mut self) {
+        let (target, skin) = host::mobile_metrics();
+        self.app.touch.set_target(target / self.ui_scale.max(0.5));
+        self.app.touch.set_skin(skin);
     }
 
     /// The desktop app's per-frame window logic, as in `apps/wordcraft`: restored geometry,

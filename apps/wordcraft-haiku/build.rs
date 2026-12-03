@@ -5,6 +5,7 @@
 fn main() {
     println!("cargo:rerun-if-changed=native/host.cpp");
     println!("cargo:rerun-if-changed=native/print.cpp");
+    println!("cargo:rerun-if-changed=native/mobile-kit/MobileKit.h");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("haiku") {
         return;
     }
@@ -12,6 +13,9 @@ fn main() {
         .cpp(true)
         .file("native/host.cpp")
         .file("native/print.cpp")
+        // Mobile Kit (air/OS Mobile's presentation switch and touch controls): a pinned copy
+        // of the header-only kit, for sysroots that predate it.
+        .include("native/mobile-kit")
         .flag("-Wno-multichar")
         .flag("-Wno-unused-parameter")
         .opt_level(2)
