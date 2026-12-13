@@ -1,16 +1,15 @@
 # air/OS Mobile Kit
 
-`MobileKit.h` is Mobile Kit version 3 from the air/OS Haiku fork (MIT license),
-header-only. The copy lets WordCraft build with Haiku sysroots that predate
-Mobile Kit. It comes first on the include path, so an SDK
-with an older `MobileKit.h` does not override it.
+`MobileKit.h` is an unmodified copy of [Mobile Kit version 5](https://github.com/airos-works/haiku/blob/decfedcd3869a716ccfecb449a1529575c7d7696/headers/os/MobileKit.h)
+from the air/OS Haiku fork. Pinning the header keeps the native controls
+consistent across SDKs, including those that predate Mobile Kit.
 
-[Upstream header at fd6760ec84](https://github.com/airos-works/haiku/blob/fd6760ec84510e306821b638fffeb90de5fc1ca6/headers/os/MobileKit.h)
-(branch `mobile-views`): 1b43406 plus "Mobile Kit: the window skin in a TLS
-slot, not a thread_local". The `thread_local` of earlier copies must not come
-back: Haiku's runtime_loader has no static TLS block, and a Rust program that
-links the header through C++ is a PIE whose linker relaxes the access, to an
-`R_X86_64_TPOFF64` relocation ("Troubles relocating: Bad data" at start) or
-an `%fs:` local-exec access that writes below the thread's TLS slot array.
-Check a build with `readelf -rW BIN | grep TPOFF64` and
-`objdump -d BIN | grep '%fs:'`.
+Mobile Kit adapts outlines from [Material Design Icons 7.4.47](https://github.com/Templarian/MaterialDesign-SVG/tree/v7.4.47)
+by Pictogrammers and contributors to Haiku BShape paths. The
+outlines are licensed under Apache 2.0. The rest of the header is
+distributed under the MIT license.
+
+Keep the upstream use of a Haiku TLS slot in `Detail::ThreadSkin()`.
+Static thread-local storage can produce relocations that Haiku's loader
+cannot resolve in a Rust executable. Check x86_64 builds with
+`readelf -rW BIN | grep TPOFF64` and `objdump -d BIN | grep '%fs:'`.

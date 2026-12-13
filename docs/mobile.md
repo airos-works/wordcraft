@@ -2,11 +2,10 @@
 
 When air/OS Mobile (`MobileShell`) is running, or a 2-in-1 is folded into a
 tablet with the shell enabled, WordCraft's document windows switch to a touch
-layout built with Mobile Kit (version 3; `apps/wordcraft-haiku/native/mobile-kit/MobileKit.h`
-is a copy of air/OS's `headers/os/MobileKit.h` for older sysroots). The
-layout takes after Pages on the early, skeuomorphic iPad: brushed-metal bars,
-glossy buttons and segments, grouped tables, and the system's action sheets
-and toasts. The other Crafts use the same scheme.
+layout built with Mobile Kit version 5.
+The Haiku host uses the [pinned header](../apps/wordcraft-haiku/native/mobile-kit/UPSTREAM.md)
+for native controls and messages from the shell. The Rust interface
+draws its own toolbars and segmented controls.
 
 The session, commands, dialogs and file panels are the desktop's; only the
 drawing changes. Leaving the shell puts the ribbon, ruler, status bar, zoom
