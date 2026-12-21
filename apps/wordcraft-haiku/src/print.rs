@@ -77,7 +77,17 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { title: String::new(), copies: 1, collate: true, duplex: None, grayscale: false, color: false, landscape: None, setup: false, pages: None }
+        Options {
+            title: String::new(),
+            copies: 1,
+            collate: true,
+            duplex: None,
+            grayscale: false,
+            color: false,
+            landscape: None,
+            setup: false,
+            pages: None,
+        }
     }
 }
 
@@ -169,6 +179,7 @@ impl PageSource for PdfPages {
             width: Some(w),
             height: Some(h),
             bg_color: hayro::vello_cpu::color::palette::css::WHITE,
+            ..Default::default()
         };
         let cache = hayro::RenderCache::new();
         let pixmap = hayro::render(page, &cache, &hayro::hayro_interpret::InterpreterSettings::default(), &settings);

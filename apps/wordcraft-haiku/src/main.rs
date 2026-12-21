@@ -1,3 +1,4 @@
+#![recursion_limit = "512"]
 //! WordCraft for air/OS (and Haiku).
 //!
 //! The same interface as the desktop app (`wordcraft-ui-egui`), hosted natively: a
@@ -26,14 +27,8 @@ mod gpu;
 mod control_server;
 #[cfg(target_os = "haiku")]
 mod host;
-// Declared through its folder so that its own `mod tests` (src/logging/tests.rs) resolves.
 #[cfg(target_os = "haiku")]
-#[path = "../../wordcraft/src"]
-mod upstream {
-    pub mod logging;
-}
-#[cfg(target_os = "haiku")]
-use upstream::logging;
+mod logging;
 #[cfg(target_os = "haiku")]
 mod platform;
 #[cfg(target_os = "haiku")]
@@ -47,6 +42,7 @@ mod scanout;
 mod services;
 #[cfg(target_os = "haiku")]
 mod shell;
+mod window_geometry;
 
 #[cfg(not(target_os = "haiku"))]
 fn main() {
@@ -64,11 +60,11 @@ fn main() {
 
 #[cfg(target_os = "haiku")]
 mod haiku {
-    use std::rc::Rc;
+    use std::sync::Arc;
 
+    use crate::window_geometry::WindowGeometry;
     use wordcraft_engine::Session;
-    use wordcraft_ui_egui::window_geometry::WindowGeometry;
-    use wordcraft_ui_egui::{UiState, WordApp};
+    use wordcraft_ui_egui::WordApp;
 
     use crate::{control_server, host, logging, region, services, shell};
 
@@ -110,7 +106,7 @@ OPTIONS:
         }
         if let Some(p) = prefs_path()
             && let Ok(bytes) = std::fs::read(&p)
-            && let Some(ui) = UiState::from_json(&bytes)
+            && let Ok((ui, _)) = wordcraft_ui_egui::prefs::legacy_ui_json(&bytes)
         {
             app.apply_prefs(ui);
         }
@@ -133,8 +129,8 @@ OPTIONS:
     fn haiku_dictionaries() {
         let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(std::path::PathBuf::from);
         let user = home.iter().flat_map(|h| [h.join("config/non-packaged/data/hunspell"), h.join("config/data/hunspell")]);
-        let system = ["/boot/system/non-packaged/data/hunspell", "/boot/system/data/hunspell", "/boot/system/data/myspell"]
-            .map(std::path::PathBuf::from);
+        let system =
+            ["/boot/system/non-packaged/data/hunspell", "/boot/system/data/hunspell", "/boot/system/data/myspell"].map(std::path::PathBuf::from);
         if let Some(dir) = user.chain(system).find(|d| d.is_dir()) {
             wordcraft_proof::hunspell::set_dictionary_dir(Some(dir));
         }
@@ -156,10 +152,11 @@ OPTIONS:
             return None;
         }
         let bytes = std::fs::read(prefs_path()?).ok()?;
-        UiState::from_json(&bytes)?.window?.sanitized()
+        let prefs: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        serde_json::from_value::<WindowGeometry>(prefs.get("window")?.clone()).ok()?.sanitized()
     }
 
-    pub fn save_prefs(app: &WordApp) {
+    pub fn save_prefs(app: &WordApp, window: Option<WindowGeometry>) {
         if !prefs_enabled() {
             return;
         }
@@ -170,7 +167,10 @@ OPTIONS:
             log::warn!("preferences: cannot create {}: {e}", dir.display());
             return;
         }
-        match serde_json::to_vec_pretty(&app.prefs()) {
+        match serde_json::to_value(app.prefs()).and_then(|mut prefs| {
+            prefs["window"] = serde_json::to_value(window)?;
+            serde_json::to_vec_pretty(&prefs)
+        }) {
             Ok(bytes) => {
                 // Through a temporary file, so a failed write keeps the old preferences.
                 let tmp = p.with_file_name(format!(".ui.json.{}.tmp", std::process::id()));
@@ -229,19 +229,24 @@ OPTIONS:
     fn interface(args: Args, root: i32, restored: Option<WindowGeometry>, scale: f32) {
         let ctx = egui::Context::default();
         let region = region::system();
-        let doc = if args.sample { wordcraft_engine::sample::sample_document() } else { wordcraft_engine::blank_document(&region) };
+        let doc = if args.sample { wordcraft_engine::sample::sample_document() } else { wordcraft_doc::Document::new() };
         let mut session = Session::new(doc);
         session.system_region = region;
-        let dialogs = Rc::new(services::Dialogs::default());
-        let mut app = WordApp::new(session, services::services(dialogs.clone()));
+        use craft::ui::shell::embed;
+        let repaint = ctx.clone();
+        let (files, panels) = craft::dialogs::service::FileService::new(craft::host::Wake::new(move || repaint.request_repaint()));
+        let host =
+            Arc::new(craft::host::Host::builder(wordcraft_ui_egui::APP).i18n(wordcraft_ui_egui::i18n::catalogs()).files(Arc::new(files)).build());
+        let spool = craft::print::spool::Spool::with_backend(host.jobs_shared().clone(), Arc::new(services::Printer));
+        let mut app = WordApp::new(session, services::services(spool)).with_host(host);
         load_prefs(&mut app);
         load_user_dictionary(&mut app);
         haiku_dictionaries();
         // Language packs from the suite's font store (craft-font-catalog keeps it in
         // `~/.local/share/craft-fonts` on Haiku too); an Install click is the person's own.
         wordcraft_engine::packs::use_font_store(true);
-        if !args.sample && app.session.prefs.region.is_some() {
-            let doc = app.session.blank_document();
+        if !args.sample {
+            let doc = app.session.normal_document();
             app.replace_startup_document(doc);
         }
         if prefs_enabled()
@@ -252,16 +257,25 @@ OPTIONS:
                 log::warn!("local recovery unavailable: {e}");
             }
         }
-        app.ui.window = restored;
-        app.integrated_titlebar = false;
-        // Windows opened later (View › New Window, another document) start as the first did.
-        app.set_window_builder(egui::ViewportBuilder::default().with_inner_size(DEFAULT_SIZE).with_min_inner_size(MIN_SIZE));
-        let mut key_file = None;
+        let lang = wordcraft_ui_egui::i18n::Lang::from_pref(&app.ui.language);
+        let spec = craft::ui::InstallSpec::new(craft::host::target::ShellInfo::current(), Arc::new(craft::window::system::SystemWindows))
+            .app_id(wordcraft_ui_egui::os_window::app_id())
+            .clipboard(craft::platform::clipboard::Clipboard::new(services::NativeClipboard));
+        if let Err(e) = embed::install(&ctx, spec, &wordcraft_ui_egui::ui_fonts(lang)) {
+            host::alert("WordCraft", &e.to_string());
+            return;
+        }
+        app.set_software_drawing(std::env::var_os("WORDCRAFT_ANIMATIONS").is_none_or(|v| v == "0"));
+        let mut control = None;
         if let Some(port) = args.control
-            && let Some((rx, file)) = control_server::start(port, ctx.clone(), wordcraft_control_key::settings_dir().as_deref())
+            && app.ui.integrations.agents.allow_agent_control
         {
-            app = app.with_control(rx);
-            key_file = file;
+            let options = craft::automation::args::ControlOptions { port: Some(port), ..Default::default() };
+            let window = craft::ui::runtime::windows::WindowHost::of(&ctx);
+            if let Some((rx, server)) = control_server::start(&options, port, window, wordcraft_control_key::settings_dir().as_deref()) {
+                app = app.with_control(craft::automation::control::ControlChannel::new(rx));
+                control = Some(server);
+            }
         }
         if args.files.is_empty() && !args.sample && args.control.is_none() {
             app.start_screen();
@@ -271,7 +285,7 @@ OPTIONS:
                 app.report_open_failure(f, &e);
             }
         }
-        let mut shell = match shell::Shell::new(app, ctx, dialogs, root, restored, scale) {
+        let mut shell = match shell::Shell::new(app, ctx, panels, root, restored, scale) {
             Ok(shell) => shell,
             Err(e) => {
                 log::error!("{e}");
@@ -279,7 +293,7 @@ OPTIONS:
                 return;
             }
         };
-        shell.key_file = key_file;
+        shell.control = control;
         shell.run();
         shell.finish();
     }

@@ -3,25 +3,25 @@
 //! the root viewport's pass, and egui's output goes back to the windows and the system.
 
 use std::path::PathBuf;
-use std::rc::Rc;
+
 use std::time::{Duration, Instant};
 
+use crate::window_geometry::{RawWindowState, WindowGeometry, take_rescue};
 use egui::{ViewportCommand, ViewportId};
 use wordcraft_ui_egui::WordApp;
-use wordcraft_ui_egui::window_geometry::{RawWindowState, WindowGeometry, take_rescue};
 
-use crate::control_server::KeyFile;
+use crate::control_server::Control;
 use crate::host::{self, RawEvent, kind};
 use crate::platform::Haiku;
 use crate::save_prefs;
-use crate::services::Dialogs;
 use crate::viewports::{Viewports, WindowInput};
+use craft::dialogs::service::FilePanels;
 
 pub struct Shell {
     pub app: WordApp,
     ctx: egui::Context,
     viewports: Viewports<Haiku>,
-    dialogs: Rc<Dialogs>,
+    panels: FilePanels,
     /// The interface scale (the system font against 12 pt) and device pixels per logical pixel
     /// ([`host::device_scale`]), and when the latter was last asked.
     ui_scale: f32,
@@ -44,7 +44,8 @@ pub struct Shell {
     to_type: Vec<(PathBuf, Instant)>,
     /// The document's path and dirty flag after the last frame, to notice a save.
     last_saved: (Option<PathBuf>, bool),
-    pub key_file: Option<KeyFile>,
+    pub control: Option<Control>,
+    saved: Option<WindowGeometry>,
 }
 
 impl Shell {
@@ -52,7 +53,7 @@ impl Shell {
     pub fn new(
         app: WordApp,
         ctx: egui::Context,
-        dialogs: Rc<Dialogs>,
+        panels: FilePanels,
         root: i32,
         restored: Option<WindowGeometry>,
         ui_scale: f32,
@@ -68,7 +69,7 @@ impl Shell {
             app,
             ctx,
             viewports,
-            dialogs,
+            panels,
             ui_scale,
             dev,
             dev_checked: Instant::now(),
@@ -81,7 +82,8 @@ impl Shell {
             window: RawWindowState::default(),
             to_type: Vec::new(),
             last_saved: (None, true),
-            key_file: None,
+            control: None,
+            saved: restored,
         })
     }
 
@@ -156,10 +158,6 @@ impl Shell {
                     self.activate = true;
                     self.viewports.request(ViewportId::ROOT, Duration::ZERO);
                 }
-                kind::DIALOG_ANSWER => {
-                    self.dialogs.answer(ev.id, ev.x != 0.0, text);
-                    self.viewports.request(ViewportId::ROOT, Duration::ZERO);
-                }
                 kind::COLORS => {
                     self.check_density();
                     self.touch_metrics();
@@ -205,14 +203,14 @@ impl Shell {
         }
         // The geometry saved for the next start is the active window's, as the desktop app's:
         // another window's state is the one it last drew with.
-        let prev = self.app.ui.window;
+        let prev = self.saved;
         let active = self.app.active_viewport();
         let tracked = if active == ViewportId::ROOT {
             window
         } else {
             ctx.input_for(active, |i| RawWindowState::from_viewport(Some(i.viewport()), Some(i.viewport_rect())))
         };
-        self.app.ui.window = WindowGeometry::track(prev, &tracked);
+        self.saved = WindowGeometry::track(prev, &tracked);
         if let Some(pos) = take_rescue(&mut self.restored, &window) {
             ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos));
         }
@@ -231,14 +229,15 @@ impl Shell {
     /// The root viewport's pass: the app's frame, which draws every other window in its own
     /// viewport on the way.
     fn frame(&mut self) {
-        let Some(mut raw) = self.viewports.root_input() else { return };
+        let Some(raw) = self.viewports.root_input() else { return };
         self.window = RawWindowState::from_raw(&raw);
-        self.app.raw_input_hook(&self.ctx, &mut raw);
+        craft::ui::shell::embed::before_input(&self.ctx, |out| self.app.frame_input(out));
         let ctx = self.ctx.clone();
         let t0 = Instant::now();
         let out = ctx.run_ui(raw, |ui| {
             let ctx = ui.ctx().clone();
             self.logic(&ctx);
+            self.panels.pump_with::<PanelParent>(self.app.dialog_host_mut(), None);
             self.app.ui(ui);
         });
         let t1 = Instant::now();
@@ -265,9 +264,6 @@ impl Shell {
             self.to_type.push((path.clone(), now + Duration::from_secs(10)));
         }
         self.last_saved = state;
-        for path in self.dialogs.saved.borrow_mut().drain(..) {
-            self.to_type.push((path, now + Duration::from_secs(10)));
-        }
         self.to_type.retain(|(path, until)| {
             if path.exists() {
                 if !host::type_file(path) {
@@ -283,9 +279,11 @@ impl Shell {
     /// What quitting does besides closing the window (`on_exit` in the desktop app).
     pub fn finish(&mut self) {
         self.settle_recovery();
-        save_prefs(&self.app);
-        if let Some(key_file) = &self.key_file {
-            key_file.remove();
+        save_prefs(&self.app, self.saved);
+        if let Some(server) = self.control.take() {
+            let (listening, file) = server.split();
+            drop(listening);
+            file.remove();
         }
     }
 
@@ -334,4 +332,21 @@ fn window_input<'a>(ev: &RawEvent, text: &'a str) -> Option<WindowInput<'a>> {
         },
         _ => return None,
     })
+}
+
+// The Be file panel runs in a separate application. It has no parent window handle.
+#[cfg(target_os = "haiku")]
+struct PanelParent;
+
+#[cfg(target_os = "haiku")]
+impl raw_window_handle::HasWindowHandle for PanelParent {
+    fn window_handle(&self) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+        Err(raw_window_handle::HandleError::Unavailable)
+    }
+}
+#[cfg(target_os = "haiku")]
+impl raw_window_handle::HasDisplayHandle for PanelParent {
+    fn display_handle(&self) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError> {
+        Err(raw_window_handle::HandleError::Unavailable)
+    }
 }

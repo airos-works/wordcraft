@@ -5,7 +5,7 @@
 
 use egui::{Color32, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, pos2, vec2};
 
-use crate::icons;
+use super::icons;
 use crate::theme::{medium, regular, semibold};
 
 /// The material colours (`BMobileKit::Skin`), straight RGBA.
