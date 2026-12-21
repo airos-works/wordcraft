@@ -13,6 +13,7 @@
 //! upstream stay easy.
 
 mod editor;
+mod icons;
 pub mod metal;
 mod start;
 
@@ -237,7 +238,7 @@ pub(crate) fn paint_window(app: &mut WordApp, ui: &mut egui::Ui) -> bool {
     }
     let phone = app.touch.phone(screen.width());
     if app.ui.backstage && app.ui.backstage_page != "home" {
-        editor::backstage(app, ui);
+        return false;
     } else if app.ui.backstage || !app.has_document() {
         app.touch.typing = false;
         start::show(app, ui, phone);

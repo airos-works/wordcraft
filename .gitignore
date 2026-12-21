@@ -2,7 +2,10 @@
 plan/
 /target
 /dist
-/corpus
+/corpus/*
+!/corpus/docx/
+/corpus/docx/*
+!/corpus/docx/README.md
 /log
 .DS_Store
 /.claude/
@@ -11,4 +14,7 @@ plan/
 
 # air/OS (Haiku) packages built by tools/haiku/package.sh
 /artifacts/
+/.nightly-tools
+/.nightly-input
+/craft-i18n
 __pycache__/

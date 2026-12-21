@@ -54,7 +54,7 @@ pub(super) fn show(app: &mut WordApp, ui: &mut Ui, phone: bool) {
     } else if let Some(panel) = app.touch.panel {
         column(app, ui, panel);
     }
-    let fill = crate::theme::Tokens::get(ui.ctx()).canvas;
+    let fill = ui.visuals().extreme_bg_color;
     let page = egui::CentralPanel::default().frame(egui::Frame::NONE.fill(fill)).show(ui, |ui| {
         canvas::show(app, ui);
     });
@@ -83,8 +83,8 @@ fn top_bar(app: &mut WordApp, ui: &mut Ui, phone: bool) {
             super::act_on(app, Act::Close);
             return;
         }
-        let undo = crate::widgets::enabled(app, "edit.undo");
-        let redo = crate::widgets::enabled(app, "edit.redo");
+        let undo = app.session.can_undo();
+        let redo = app.session.can_redo();
         let id = |s: &str| egui::Id::unique(("touch_bar", s));
         // A tablet keeps Undo and Redo by Documents, the tools on the right; a phone's tools are
         // in its bottom bar.
@@ -326,7 +326,7 @@ fn text_panel(app: &mut WordApp, ui: &mut Ui) {
 
 /// Fonts: the recently used ones first, then every family.
 fn font_sheet(app: &mut WordApp) {
-    let mut names: Vec<String> = app.ui.recent_fonts.iter().map(|f| app.previews.font_shown(f)).collect();
+    let mut names: Vec<String> = app.ui.font_picker.recent.iter().map(|f| app.previews.font_shown(f)).collect();
     for f in app.previews.families() {
         if !names.contains(&f) {
             names.push(f);
@@ -394,10 +394,8 @@ fn paragraph_panel(app: &mut WordApp, ui: &mut Ui) {
     };
     metal::group(ui, &skin, Some("Spacing"), |ui| {
         if metal::row(ui, &skin, &m, Some("lineSpacing"), "Line Spacing", &spacing, Accessory::Chevron, true).clicked() {
-            let choices = [1.0, 1.15, 1.5, 2.0, 2.5, 3.0]
-                .iter()
-                .map(|v| (format!("{v}"), Act::Run("para.lineSpacing".into(), json!({"value": v}))))
-                .collect();
+            let choices =
+                [1.0, 1.15, 1.5, 2.0, 2.5, 3.0].iter().map(|v| (format!("{v}"), Act::Run("para.lineSpacing".into(), json!({"value": v})))).collect();
             app.touch.sheet("Line Spacing", choices, None);
         }
     });
@@ -451,39 +449,4 @@ fn insert_panel(app: &mut WordApp, ui: &mut Ui, phone: bool) {
     if done && phone {
         app.touch.panel = None;
     }
-}
-
-/// A File page (Print, Settings, Recover…) under a metal bar with Done.
-pub(super) fn backstage(app: &mut WordApp, ui: &mut Ui) {
-    let skin = app.touch.skin();
-    let m = app.touch.metrics();
-    let page = match app.ui.backstage_page.as_str() {
-        "print" => "Print",
-        "options" => "Settings",
-        "recover" => "Recover",
-        "info" => "Info",
-        "saveAs" => "Save As",
-        "export" => "Export",
-        "open" => "Open",
-        "new" => "New",
-        _ => "File",
-    };
-    egui::Panel::top("touch_backstage_bar").exact_size(m.bar()).show_separator_line(false).frame(egui::Frame::NONE).show(ui, |ui| {
-        let r = ui.max_rect();
-        metal::bar(ui, r, &skin, true);
-        let mut slots = BarSlots::new(r, 6.0);
-        let w = metal::button_width(ui, &m, &Face::Text("Done"), Shape2::Rounded);
-        if metal::button(ui, slots.right(w), egui::Id::unique("touch_backstage_done"), &skin, &m, Face::Text("Done"), Shape2::Rounded, true, false).clicked() {
-            app.ui.backstage = false;
-            if !app.has_document() {
-                app.ui.backstage_page = "home".into();
-                app.ui.backstage = true;
-            }
-        }
-        slots.left(w);
-        metal::title(ui, slots.middle(), page, &skin);
-    });
-    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
-        crate::backstage::show(app, ui);
-    });
 }

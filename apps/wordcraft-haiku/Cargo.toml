@@ -22,6 +22,9 @@ name = "WordCraft"
 path = "src/main.rs"
 
 [dependencies]
+serde = { workspace = true }
+raw-window-handle = "0.6"
+craft = { workspace = true, features = ["ui", "platform-clipboard", "dialogs", "automation-agents", "control-agents", "print", "window"] }
 wordcraft-doc = { workspace = true }
 wordcraft-engine = { workspace = true }
 wordcraft-proof = { workspace = true }
