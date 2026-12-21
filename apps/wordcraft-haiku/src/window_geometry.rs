@@ -219,6 +219,8 @@ pub fn requested_size(size: egui::Vec2, max_side: f32) -> Option<egui::Vec2> {
 mod tests {
     #[derive(Default, serde::Serialize, serde::Deserialize)]
     struct State {
+        #[serde(default)]
+        tab: String,
         window: Option<super::WindowGeometry>,
     }
     use super::*;
